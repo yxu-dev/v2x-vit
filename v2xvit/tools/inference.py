@@ -34,6 +34,9 @@ def test_parser():
     parser.add_argument('--save_npy', action='store_true',
                         help='whether to save prediction and gt result'
                              'in npy file')
+    parser.add_argument('--max_samples', type=int, default=None,
+                        help='maximum number of samples to evaluate; '
+                             'useful for smoke tests')
     parser.add_argument('--quant_mode', type=str, default='none',
                         choices=['none', 'w8a8_fake'],
                         help='none or w8a8_fake')
@@ -137,6 +140,9 @@ def main():
             vis_aabbs_pred.append(o3d.geometry.LineSet())
 
     for i, batch_data in enumerate(data_loader):
+        if opt.max_samples is not None and i >= opt.max_samples:
+            print(f"Reached max_samples={opt.max_samples}; stopping early.")
+            break
         print(i)
         with torch.no_grad():
             torch.cuda.synchronize()
