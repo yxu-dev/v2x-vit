@@ -42,7 +42,7 @@ def test_parser():
                         help='none or w8a8_fake')
     parser.add_argument('--quant_scope', type=str, default='full',
                         choices=['full', 'backbone', 'compression', 'stcm',
-                                 'hmsa', 'mswin', 'head'],
+                                 'hmsa', 'mswin', 'fusion_ffn', 'head'],
                         help='module scope for fake quant')
     parser.add_argument('--print_quant_modules', action='store_true',
                         help='print quantizable/selected modules and exit')

@@ -8,7 +8,7 @@
 
 ```bash
 --quant_mode {none,w8a8_fake}
---quant_scope {full,backbone,compression,stcm,hmsa,mswin,head}
+--quant_scope {full,backbone,compression,stcm,hmsa,mswin,fusion_ffn,head}
 --print_quant_modules
 ```
 
@@ -97,6 +97,7 @@ python -m v2xvit.tools.inference \
 | `stcm` | STTF/RTE/prior feed 等时空校正相关线性层 |
 | `hmsa` | CAV/HGT 多智能体注意力里的 Q/K/V/out 线性层 |
 | `mswin` | Pyramid window attention、window attention、split attention |
+| `fusion_ffn` | fusion encoder 中 R008-R013 未覆盖的 FFN/MLP 线性层 |
 | `head` | `cls_head` 和 `reg_head` 检测头 |
 
 建议第一次跑每个 scope 前都执行一次：
@@ -132,7 +133,7 @@ python -m v2xvit.tools.inference \
 模块级 fragility map 示例：
 
 ```bash
-for scope in backbone compression stcm hmsa mswin head; do
+for scope in backbone compression stcm hmsa mswin fusion_ffn head; do
   echo "===== quant_scope=${scope} ====="
   python -m v2xvit.tools.inference \
     --model_dir "${V2XVIT_CKPT}" \

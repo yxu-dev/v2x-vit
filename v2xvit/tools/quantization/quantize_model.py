@@ -51,6 +51,9 @@ SCOPE_PATTERNS = {
         r"window",
         r"split_attn",
     ],
+    "fusion_ffn": [
+        r"fusion_net\.encoder\.layers\.[0-9]+\.1\.fn\.net\.[03]$",
+    ],
     "head": [
         r"cls_head",
         r"reg_head",
