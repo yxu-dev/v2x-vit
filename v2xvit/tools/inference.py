@@ -9,8 +9,12 @@ from torch.utils.data import DataLoader
 import v2xvit.hypes_yaml.yaml_utils as yaml_utils
 from v2xvit.tools import train_utils, infrence_utils
 from v2xvit.tools.quantization.quantize_model import (
+    MULTI_SCOPE_CHOICES,
+    SINGLE_SCOPE_CHOICES,
     apply_w8a8_fake_quant,
     list_quantizable_modules,
+    module_set_sha256,
+    normalize_scopes,
 )
 from v2xvit.data_utils.datasets import build_dataset
 from v2xvit.visualization import vis_utils
@@ -21,6 +25,8 @@ def test_parser():
     parser = argparse.ArgumentParser(description="synthetic data generation")
     parser.add_argument('--model_dir', type=str, required=True,
                         help='Continued training path')
+    parser.add_argument('--output_dir', type=str, default=None,
+                        help='evaluation output directory; defaults to model_dir')
     parser.add_argument('--fusion_method', required=True, type=str,
                         default='late',
                         help='late, early or intermediate')
@@ -40,36 +46,57 @@ def test_parser():
     parser.add_argument('--quant_mode', type=str, default='none',
                         choices=['none', 'w8a8_fake'],
                         help='none or w8a8_fake')
-    parser.add_argument('--quant_scope', type=str, default='full',
-                        choices=['full', 'backbone', 'compression', 'stcm',
-                                 'hmsa', 'mswin', 'fusion_ffn', 'head'],
-                        help='module scope for fake quant')
+    quant_scope_group = parser.add_mutually_exclusive_group()
+    quant_scope_group.add_argument(
+        '--quant_scope', type=str, default=None,
+        choices=SINGLE_SCOPE_CHOICES,
+        help='single module scope for fake quant (legacy-compatible)')
+    quant_scope_group.add_argument(
+        '--quant_scopes', type=str, nargs='+', default=None,
+        choices=MULTI_SCOPE_CHOICES,
+        help='one or more base scopes; selected modules are the set union')
     parser.add_argument('--print_quant_modules', action='store_true',
                         help='print quantizable/selected modules and exit')
     opt = parser.parse_args()
+    try:
+        normalize_scopes(scope=opt.quant_scope, scopes=opt.quant_scopes)
+    except ValueError as exc:
+        parser.error(str(exc))
     return opt
 
 
-def _print_quant_modules(model, scope):
-    rows = list_quantizable_modules(model, scope=scope)
+def _scope_components(opt):
+    return normalize_scopes(scope=opt.quant_scope, scopes=opt.quant_scopes)
+
+
+def _print_quant_modules(model, scope_components):
+    rows = list_quantizable_modules(model, scopes=scope_components)
     print('[Quant] quantizable module list:')
     for row in rows:
         marker = '[x]' if row['selected'] else '[ ]'
         print(f"{marker} {row['name']} ({row['type']})")
-    selected_count = sum(row['selected'] for row in rows)
+    selected_names = sorted(
+        row['name'] for row in rows if row['selected'])
+    selected_count = len(selected_names)
+    print('[Quant] scope_components: {}'.format(
+        ','.join(scope_components)))
+    print('[Quant] num_quantized: {}'.format(selected_count))
+    print('[Quant] module_set_sha256: {}'.format(
+        module_set_sha256(selected_names)))
     print(f"[Quant] selected {selected_count} / {len(rows)} modules "
-          f"for scope={scope}")
+          f"for scopes={','.join(scope_components)}")
 
 
 def _apply_quantization(model, opt):
+    scope_components = _scope_components(opt)
     if opt.print_quant_modules:
-        _print_quant_modules(model, opt.quant_scope)
+        _print_quant_modules(model, scope_components)
         return True
 
     if opt.quant_mode == 'w8a8_fake':
         report = apply_w8a8_fake_quant(
             model,
-            scope=opt.quant_scope,
+            scopes=scope_components,
             weight_bits=8,
             activation_bits=8,
         )
@@ -77,7 +104,7 @@ def _apply_quantization(model, opt):
         print(report)
         if report['num_quantized'] == 0:
             raise RuntimeError(
-                f"quant_scope={opt.quant_scope} selected 0 modules. "
+                f"quant_scopes={scope_components} selected 0 modules. "
                 "Check module names and SCOPE_PATTERNS."
             )
     return False
@@ -92,6 +119,8 @@ def main():
         'image mode or video mode'
 
     hypes = yaml_utils.load_yaml(None, opt)
+    output_dir = opt.output_dir or opt.model_dir
+    os.makedirs(output_dir, exist_ok=True)
 
     print('Creating Model')
     model = train_utils.create_model(hypes)
@@ -181,7 +210,7 @@ def main():
                                        result_stat,
                                        0.7)
             if opt.save_npy:
-                npy_save_path = os.path.join(opt.model_dir, 'npy')
+                npy_save_path = os.path.join(output_dir, 'npy')
                 if not os.path.exists(npy_save_path):
                     os.makedirs(npy_save_path)
                 infrence_utils.save_prediction_gt(pred_box_tensor,
@@ -194,7 +223,7 @@ def main():
             if opt.show_vis or opt.save_vis:
                 vis_save_path = ''
                 if opt.save_vis:
-                    vis_save_path = os.path.join(opt.model_dir, 'vis')
+                    vis_save_path = os.path.join(output_dir, 'vis')
                     if not os.path.exists(vis_save_path):
                         os.makedirs(vis_save_path)
                     vis_save_path = os.path.join(vis_save_path, '%05d.png' % i)
@@ -240,7 +269,7 @@ def main():
                 time.sleep(0.001)
 
     eval_utils.eval_final_results(result_stat,
-                                  opt.model_dir)
+                                  output_dir)
     if opt.show_sequence:
         vis.destroy_window()
 
